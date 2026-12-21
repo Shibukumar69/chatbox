@@ -54,19 +54,50 @@ export default function Home() {
   useEffect(() => {
     if (location.state?.highlightJoin) {
       setHighlightJoin(true);
-      setTimeout(() => pinInputRef.current?.focusFirst(), 120);
+      // Only auto-focus on desktop so mobile keyboard doesn't jump over the home card
+      if (window.innerWidth >= 640) {
+        setTimeout(() => pinInputRef.current?.focusFirst(), 120);
+      }
       window.history.replaceState({}, document.title, '/');
     }
   }, [location.state]);
 
+  // Lock background scroll & handle Escape while modal is open.
+  // Do NOT auto-focus on phones so the user sees Display name, Room name & PIN clearly
+  // without the virtual keyboard immediately covering the form.
   useEffect(() => {
-    if (nameModal.open) {
+    if (!nameModal.open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !loadingAction) {
+        setNameModal({ open: false, action: null, pinValue: '' });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+
+    if (window.innerWidth >= 640) {
       setTimeout(() => {
         nameInputRef.current?.focus();
         nameInputRef.current?.select();
       }, 80);
     }
-  }, [nameModal.open]);
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [nameModal.open, loadingAction]);
+
+  // Smoothly scroll the focused input into view above the mobile keyboard
+  const scrollFieldIntoView = (e) => {
+    if (window.innerWidth >= 640) return;
+    const target = e.target;
+    setTimeout(() => {
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 220);
+  };
 
   const triggerPinShake = (message) => {
     setPinError(message);
@@ -438,7 +469,7 @@ export default function Home() {
         </p>
       </footer>
 
-      {/* Display name modal — bottom sheet on phones, centered dialog on larger screens */}
+      {/* Display name modal — keyboard-safe bottom sheet on phones, centered dialog on desktop */}
       {nameModal.open && (
         <div
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4"
@@ -452,120 +483,127 @@ export default function Home() {
           />
           <form
             onSubmit={executeAction}
-            className="relative z-10 w-full sm:max-w-sm rounded-t-[28px] sm:rounded-3xl bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-800 shadow-2xl p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] animate-slide-up"
+            className="relative z-10 w-full sm:max-w-sm max-h-[88dvh] flex flex-col rounded-t-[28px] sm:rounded-3xl bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden animate-slide-up"
           >
-            {/* Mobile drag handle indicator */}
-            <div className="sm:hidden w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mb-4" />
-
-            <h2
-              id="name-modal-title"
-              className="text-lg font-bold text-slate-900 dark:text-slate-100"
-            >
-              {nameModal.action === 'create' ? 'Create private room' : 'Choose a display name'}
-            </h2>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              No account needed. Only people inside this room will see your name.
-            </p>
-
-            <label className="mt-4 block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
-              Display name
-            </label>
-            <div className="flex items-center gap-2">
-              <input
-                ref={nameInputRef}
-                type="text"
-                maxLength={24}
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="e.g. Guest-4821"
-                aria-label="Display name"
-                className="flex-1 min-w-0 min-h-[46px] px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-base sm:text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
-              />
-              <button
-                type="button"
-                onClick={() => setDisplayName(generateGuestName())}
-                title="Generate random name"
-                aria-label="Generate random display name"
-                className="min-w-[46px] min-h-[46px] flex items-center justify-center rounded-xl border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition-all"
+            {/* Fixed sheet header */}
+            <div className="shrink-0 px-5 sm:px-6 pt-3 sm:pt-5 pb-2">
+              <div className="sm:hidden w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mb-3" />
+              <h2
+                id="name-modal-title"
+                className="text-lg font-bold text-slate-900 dark:text-slate-100"
               >
-                <RefreshCw className="w-4 h-4" />
-              </button>
+                {nameModal.action === 'create' ? 'Create private room' : 'Choose a display name'}
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                No account needed. Only people inside this room will see your name.
+              </p>
             </div>
 
-            {/* Optional room name & custom 6-digit PIN when creating a room */}
-            {nameModal.action === 'create' && (
-              <>
-                <label className="mt-4 block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
-                  Room name
-                </label>
+            {/* Scrollable form body (keeps Display name always reachable even with keyboard open) */}
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain chat-scroll px-5 sm:px-6 py-2">
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+                Display name
+              </label>
+              <div className="flex items-center gap-2">
                 <input
+                  ref={nameInputRef}
                   type="text"
-                  maxLength={40}
-                  value={roomName}
-                  onChange={(e) => setRoomName(e.target.value)}
-                  placeholder="e.g. Friends Hangout, Family Group"
-                  aria-label="Room name"
-                  className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-base sm:text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
+                  maxLength={24}
+                  value={displayName}
+                  onFocus={scrollFieldIntoView}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="e.g. Guest-4821"
+                  aria-label="Display name"
+                  className="flex-1 min-w-0 min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-base sm:text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
                 />
+                <button
+                  type="button"
+                  onClick={() => setDisplayName(generateGuestName())}
+                  title="Generate random name"
+                  aria-label="Generate random display name"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition-all"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                </button>
+              </div>
 
-                <div className="mt-4 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800">
-                  <div className="flex items-center justify-between mb-2.5">
-                    <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                      Custom 6-digit PIN{' '}
-                      <span className="font-normal text-slate-400">(optional)</span>
-                    </span>
-                    {customPin.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCustomPin('');
-                          setCustomPinError('');
+              {/* Optional room name & custom 6-digit PIN when creating a room */}
+              {nameModal.action === 'create' && (
+                <>
+                  <label className="mt-3.5 block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+                    Room name
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={roomName}
+                    onFocus={scrollFieldIntoView}
+                    onChange={(e) => setRoomName(e.target.value)}
+                    placeholder="e.g. Friends Hangout, Family Group"
+                    aria-label="Room name"
+                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-base sm:text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
+                  />
+
+                  <div className="mt-3.5 p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                        Custom 6-digit PIN{' '}
+                        <span className="font-normal text-slate-400">(optional)</span>
+                      </span>
+                      {customPin.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCustomPin('');
+                            setCustomPinError('');
+                          }}
+                          className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                        >
+                          Use random
+                        </button>
+                      )}
+                    </div>
+
+                    <div key={customShakeKey} onFocus={scrollFieldIntoView}>
+                      <PinInput
+                        value={customPin}
+                        onChange={(val) => {
+                          setCustomPin(val);
+                          if (customPinError) setCustomPinError('');
                         }}
-                        className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline"
-                      >
-                        Use random
-                      </button>
+                        error={Boolean(customPinError)}
+                        disabled={loadingAction !== null}
+                      />
+                    </div>
+
+                    {customPinError ? (
+                      <p role="alert" className="mt-2 text-center text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                        {customPinError}
+                      </p>
+                    ) : (
+                      <p className="mt-2 text-center text-[11px] text-slate-500 dark:text-slate-400">
+                        Leave empty for a secure random PIN
+                      </p>
                     )}
                   </div>
+                </>
+              )}
+            </div>
 
-                  <div key={customShakeKey}>
-                    <PinInput
-                      value={customPin}
-                      onChange={(val) => {
-                        setCustomPin(val);
-                        if (customPinError) setCustomPinError('');
-                      }}
-                      error={Boolean(customPinError)}
-                      disabled={loadingAction !== null}
-                    />
-                  </div>
-
-                  {customPinError ? (
-                    <p role="alert" className="mt-2 text-center text-[11px] font-medium text-rose-600 dark:text-rose-400">
-                      {customPinError}
-                    </p>
-                  ) : (
-                    <p className="mt-2 text-center text-[11px] text-slate-500 dark:text-slate-400">
-                      Leave empty to auto-generate a secure random PIN
-                    </p>
-                  )}
-                </div>
-              </>
-            )}
-
-            <div className="mt-5 flex items-center gap-2.5">
+            {/* Pinned action buttons */}
+            <div className="shrink-0 px-5 sm:px-6 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] border-t border-slate-100 dark:border-slate-800/80 bg-white dark:bg-slate-900 flex items-center gap-2.5">
               <button
                 type="button"
                 disabled={loadingAction !== null}
                 onClick={() => setNameModal({ open: false, action: null, pinValue: '' })}
-                className="flex-1 min-h-[46px] px-4 py-2.5 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors disabled:opacity-50"
+                className="flex-1 min-h-[44px] px-4 py-2 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={loadingAction !== null}
-                className="flex-[1.4] min-h-[46px] px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 shadow-md shadow-blue-600/25 transition-all disabled:opacity-60"
+                className="flex-[1.4] min-h-[44px] px-5 py-2 rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 shadow-md shadow-blue-600/25 transition-all disabled:opacity-60"
               >
                 {loadingAction === 'create'
                   ? 'Creating...'
