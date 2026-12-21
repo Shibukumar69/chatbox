@@ -57,6 +57,9 @@ export default function ChatRoom() {
   const [sending, setSending] = useState(false);
 
   const [draft, setDraft] = useState('');
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+  );
   const [replyTarget, setReplyTarget] = useState(null); // decrypted message being replied to
   const [editingTarget, setEditingTarget] = useState(null); // own message being edited within 1m
   const [emojiOpen, setEmojiOpen] = useState(false);
@@ -140,6 +143,15 @@ export default function ChatRoom() {
       decrypted,
       replyTo,
     };
+  }, []);
+
+  // Track viewport width so placeholder never clips on small phones
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 639px)');
+    const update = () => setIsMobile(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
   }, []);
 
   // Close share menu on outside click
@@ -1253,63 +1265,74 @@ export default function ChatRoom() {
           </div>
         )}
 
-        <form onSubmit={handleSendText} className="relative flex items-end gap-1.5 sm:gap-2 max-w-4xl mx-auto">
-          {/* Emoji picker button & popover */}
-          <div className="relative shrink-0">
-            <EmojiPicker
-              isOpen={emojiOpen}
-              onClose={() => setEmojiOpen(false)}
-              onSelect={handleEmojiSelect}
+        <form onSubmit={handleSendText} className="relative flex items-end gap-2 max-w-4xl mx-auto">
+          {/* Sleek WhatsApp-style pill input wrapper */}
+          <div className="flex-1 min-w-0 flex items-end gap-1 rounded-[24px] bg-slate-100/95 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/70 px-1.5 py-1 focus-within:bg-white dark:focus-within:bg-slate-800 focus-within:border-blue-500/60 focus-within:ring-2 focus-within:ring-blue-500/20 transition-all shadow-sm">
+            {/* Emoji picker button & popover */}
+            <div className="relative shrink-0">
+              <EmojiPicker
+                isOpen={emojiOpen}
+                onClose={() => setEmojiOpen(false)}
+                onSelect={handleEmojiSelect}
+              />
+              <button
+                type="button"
+                onClick={() => setEmojiOpen((prev) => !prev)}
+                aria-label="Toggle emoji picker"
+                className="w-9 h-9 flex items-center justify-center rounded-full text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-700/70 active:scale-95 transition-all"
+              >
+                <Smile className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Auto-growing message input (16px on mobile prevents iOS Safari auto-zoom) */}
+            <textarea
+              ref={textareaRef}
+              rows={1}
+              value={draft}
+              onChange={handleDraftChange}
+              onKeyDown={handleTextareaKeyDown}
+              placeholder={
+                editingTarget
+                  ? isMobile
+                    ? 'Edit message...'
+                    : 'Update your message...'
+                  : isMobile
+                  ? 'Message...'
+                  : 'Write an encrypted message...'
+              }
+              aria-label="Message input"
+              className="flex-1 min-w-0 resize-none max-h-32 min-h-[36px] py-1.5 px-1 bg-transparent text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:truncate text-base sm:text-sm leading-6 outline-none overflow-y-auto chat-scroll"
             />
-            <button
-              type="button"
-              onClick={() => setEmojiOpen((prev) => !prev)}
-              aria-label="Toggle emoji picker"
-              className="p-2.5 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800 transition-colors"
-            >
-              <Smile className="w-5 h-5" />
-            </button>
+
+            {/* Image upload button (hidden while editing an existing message) */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/gif,image/webp"
+              className="hidden"
+              onChange={handleImageSelected}
+            />
+            {!editingTarget && (
+              <button
+                type="button"
+                disabled={sending}
+                onClick={() => fileInputRef.current?.click()}
+                aria-label="Share image (max 2 MB)"
+                title="Share image (max 2 MB)"
+                className="shrink-0 w-9 h-9 flex items-center justify-center rounded-full text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-700/70 active:scale-95 transition-all disabled:opacity-50"
+              >
+                <ImageIcon className="w-5 h-5" />
+              </button>
+            )}
           </div>
 
-          {/* Image upload button (hidden while editing an existing message) */}
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/jpeg,image/png,image/gif,image/webp"
-            className="hidden"
-            onChange={handleImageSelected}
-          />
-          {!editingTarget && (
-            <button
-              type="button"
-              disabled={sending}
-              onClick={() => fileInputRef.current?.click()}
-              aria-label="Share image (max 2 MB)"
-              title="Share image (max 2 MB)"
-              className="shrink-0 p-2.5 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
-            >
-              <ImageIcon className="w-5 h-5" />
-            </button>
-          )}
-
-          {/* Message input (16px on mobile prevents iOS Safari auto-zoom) */}
-          <textarea
-            ref={textareaRef}
-            rows={1}
-            value={draft}
-            onChange={handleDraftChange}
-            onKeyDown={handleTextareaKeyDown}
-            placeholder={editingTarget ? 'Update your message...' : 'Write an encrypted message...'}
-            aria-label="Message input"
-            className="flex-1 min-w-0 resize-none max-h-32 py-2.5 px-3.5 rounded-2xl bg-slate-100/90 dark:bg-slate-800/90 border border-slate-200/70 dark:border-slate-700/70 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-base sm:text-sm outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-blue-500/60 focus:ring-2 focus:ring-blue-500/20 transition-all"
-          />
-
-          {/* Send / Save edit button */}
+          {/* Circular Send / Save edit button */}
           <button
             type="submit"
             disabled={!draft.trim() || sending}
             aria-label={editingTarget ? 'Save edited message' : 'Send message'}
-            className="shrink-0 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-md shadow-blue-600/25 transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none active:scale-95"
+            className="shrink-0 w-11 h-11 flex items-center justify-center rounded-full bg-gradient-to-br from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-md shadow-blue-600/25 transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none active:scale-95"
           >
             {editingTarget ? <Check className="w-5 h-5" /> : <Send className="w-5 h-5" />}
           </button>
