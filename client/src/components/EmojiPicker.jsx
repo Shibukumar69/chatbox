@@ -56,6 +56,7 @@ export default function EmojiPicker({ isOpen, onClose, onSelect }) {
     if (!isOpen) return;
 
     const handleClickOutside = (e) => {
+      if (e.target.closest?.('[data-emoji-toggle="true"]')) return;
       if (pickerRef.current && !pickerRef.current.contains(e.target)) {
         onClose();
       }
@@ -65,9 +66,11 @@ export default function EmojiPicker({ isOpen, onClose, onSelect }) {
     };
 
     document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('touchstart', handleClickOutside);
     document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen, onClose]);
@@ -81,7 +84,7 @@ export default function EmojiPicker({ isOpen, onClose, onSelect }) {
       ref={pickerRef}
       role="dialog"
       aria-label="Emoji picker"
-      className="fixed inset-x-3 bottom-[4.75rem] sm:inset-x-auto sm:absolute sm:bottom-full sm:left-0 sm:mb-2 z-40 sm:w-80 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200 dark:border-slate-700/80 shadow-2xl overflow-hidden animate-slide-up sm:animate-fade-in-up"
+      className="absolute bottom-full left-2.5 right-2.5 mb-2 sm:left-4 sm:right-auto sm:w-80 z-40 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200 dark:border-slate-700/80 shadow-2xl overflow-hidden animate-slide-up sm:animate-fade-in-up"
     >
       {/* Category tabs */}
       <div className="flex items-center border-b border-slate-100 dark:border-slate-800 px-2 pt-2 gap-1">

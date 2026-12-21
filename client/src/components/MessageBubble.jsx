@@ -28,28 +28,33 @@ export default function MessageBubble({
   const [secondsLeft, setSecondsLeft] = useState(0);
   const bubbleRef = useRef(null);
   const longPressTimerRef = useRef(null);
+  const touchStartPosRef = useRef({ x: 0, y: 0 });
+
+  const calcSecondsLeft = () => {
+    const elapsed = Date.now() - new Date(message.createdAt).getTime();
+    return Math.max(0, Math.ceil((MESSAGE_ACTION_WINDOW_MS - elapsed) / 1000));
+  };
+
+  const openMenu = () => {
+    if (isMine && !message.deleted) {
+      setSecondsLeft(calcSecondsLeft());
+    }
+    setMenuOpen(true);
+  };
 
   // Refresh the 1-minute edit/delete countdown only while the menu is open
   useEffect(() => {
     if (!menuOpen || !isMine || message.deleted) return;
-    const calc = () => {
-      const elapsed = Date.now() - new Date(message.createdAt).getTime();
-      return Math.max(0, Math.ceil((MESSAGE_ACTION_WINDOW_MS - elapsed) / 1000));
-    };
-    setSecondsLeft(calc());
+    setSecondsLeft(calcSecondsLeft());
     const id = setInterval(() => {
-      const left = calc();
+      const left = calcSecondsLeft();
       setSecondsLeft(left);
       if (left === 0) clearInterval(id);
     }, 500);
     return () => clearInterval(id);
   }, [menuOpen, isMine, message.createdAt, message.deleted]);
 
-  const canModify =
-    isMine &&
-    !message.deleted &&
-    Date.now() - new Date(message.createdAt).getTime() <= MESSAGE_ACTION_WINDOW_MS &&
-    secondsLeft > 0;
+  const canModify = isMine && !message.deleted && secondsLeft > 0;
 
   // Trigger "seen" receipt when another user's message enters the viewport
   useEffect(() => {
@@ -76,12 +81,27 @@ export default function MessageBubble({
     return () => observer.disconnect();
   }, [isMine, message._id, message.deleted, onVisible]);
 
-  // Mobile long-press handler (500ms)
-  const handleTouchStart = () => {
+  // Mobile long-press handler (420ms, ignores tiny finger jitter < 10px)
+  const handleTouchStart = (e) => {
+    const touch = e.touches?.[0];
+    if (touch) {
+      touchStartPosRef.current = { x: touch.clientX, y: touch.clientY };
+    }
+    clearLongPress();
     longPressTimerRef.current = setTimeout(() => {
       if (navigator.vibrate) navigator.vibrate(15);
-      setMenuOpen(true);
-    }, 500);
+      openMenu();
+    }, 420);
+  };
+
+  const handleTouchMove = (e) => {
+    const touch = e.touches?.[0];
+    if (!touch) return;
+    const dx = Math.abs(touch.clientX - touchStartPosRef.current.x);
+    const dy = Math.abs(touch.clientY - touchStartPosRef.current.y);
+    if (dx > 10 || dy > 10) {
+      clearLongPress();
+    }
   };
 
   const clearLongPress = () => {
@@ -127,9 +147,11 @@ export default function MessageBubble({
     <div
       id={`msg-${message._id}`}
       ref={bubbleRef}
-      className={`group flex w-full animate-message-pop ${isMine ? 'justify-end' : 'justify-start'}`}
+      className={`group relative flex w-full animate-message-pop ${
+        menuOpen ? 'z-40' : 'z-0'
+      } ${isMine ? 'justify-end' : 'justify-start'}`}
     >
-      <div className={`relative max-w-[85%] sm:max-w-[70%] flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
+      <div className={`relative max-w-[85%] sm:max-w-[70%] min-w-0 flex flex-col ${isMine ? 'items-end' : 'items-start'}`}>
         {/* Sender name for incoming messages */}
         {!isMine && showSenderName && (
           <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1 ml-1">
@@ -142,12 +164,14 @@ export default function MessageBubble({
           <div
             onTouchStart={handleTouchStart}
             onTouchEnd={clearLongPress}
-            onTouchMove={clearLongPress}
+            onTouchCancel={clearLongPress}
+            onTouchMove={handleTouchMove}
             onContextMenu={(e) => {
               e.preventDefault();
-              setMenuOpen(true);
+              openMenu();
             }}
-            className={`no-tap-highlight select-text rounded-2xl transition-all duration-150 active:scale-[0.99] ${
+            style={{ WebkitTouchCallout: 'none' }}
+            className={`no-tap-highlight select-none sm:select-text max-w-full rounded-2xl transition-all duration-150 active:scale-[0.985] ${
               message.deleted
                 ? 'bg-white/70 dark:bg-slate-800/60 border border-dashed border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 px-3.5 py-2'
                 : isMine
@@ -197,10 +221,10 @@ export default function MessageBubble({
                   </button>
                 )}
 
-                {/* Message text (rendered safely as plain text — no dangerouslySetInnerHTML) */}
+                {/* Message text (rendered safely as plain text — wraps unbroken long URLs/words) */}
                 {content.text && (
                   <p
-                    className={`text-sm leading-relaxed whitespace-pre-wrap break-words ${
+                    className={`text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] ${
                       isImage ? 'px-2 pt-1.5 pb-1' : ''
                     } ${content.type === 'error' ? 'italic opacity-75' : ''}`}
                   >
@@ -230,7 +254,7 @@ export default function MessageBubble({
             )}
             <button
               type="button"
-              onClick={() => setMenuOpen((prev) => !prev)}
+              onClick={() => (menuOpen ? setMenuOpen(false) : openMenu())}
               aria-label="Message options"
               title="More options"
               className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 dark:hover:text-slate-200 dark:hover:bg-slate-800 transition-colors"
@@ -239,13 +263,15 @@ export default function MessageBubble({
             </button>
           </div>
 
-          {/* Popover menu */}
+          {/* Responsive menu (Bottom Sheet on mobile, Popover on desktop) */}
           <DeleteMenu
             isOpen={menuOpen}
             isMine={isMine}
             isDeleted={message.deleted}
             canModify={canModify}
             secondsLeft={secondsLeft}
+            previewText={content.text}
+            senderName={message.senderName}
             onClose={() => setMenuOpen(false)}
             onReply={() => onReply(message)}
             onEdit={() => onEdit?.(message)}

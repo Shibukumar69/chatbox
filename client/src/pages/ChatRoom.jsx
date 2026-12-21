@@ -1218,7 +1218,14 @@ export default function ChatRoom() {
       </main>
 
       {/* Frosted Composer Footer */}
-      <footer className="relative shrink-0 z-20 bg-white/88 dark:bg-slate-900/88 backdrop-blur-xl border-t border-slate-200/80 dark:border-slate-800/90 px-2.5 sm:px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+      <footer className="relative shrink-0 z-20 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border-t border-slate-200/80 dark:border-slate-800/90 px-2.5 sm:px-4 pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+        {/* Emoji picker anchored cleanly above the footer (never trapped by backdrop-blur fixed bug) */}
+        <EmojiPicker
+          isOpen={emojiOpen}
+          onClose={() => setEmojiOpen(false)}
+          onSelect={handleEmojiSelect}
+        />
+
         {/* Editing message banner */}
         {editingTarget && (
           <div className="mb-2 flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/40 border-l-2 border-blue-500 animate-fade-in">
@@ -1268,22 +1275,20 @@ export default function ChatRoom() {
         <form onSubmit={handleSendText} className="relative flex items-end gap-2 max-w-4xl mx-auto">
           {/* Sleek WhatsApp-style pill input wrapper */}
           <div className="flex-1 min-w-0 flex items-end gap-1 rounded-[24px] bg-slate-100/95 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/70 px-1.5 py-1 focus-within:bg-white dark:focus-within:bg-slate-800 focus-within:border-blue-500/60 focus-within:ring-2 focus-within:ring-blue-500/20 transition-all shadow-sm">
-            {/* Emoji picker button & popover */}
-            <div className="relative shrink-0">
-              <EmojiPicker
-                isOpen={emojiOpen}
-                onClose={() => setEmojiOpen(false)}
-                onSelect={handleEmojiSelect}
-              />
-              <button
-                type="button"
-                onClick={() => setEmojiOpen((prev) => !prev)}
-                aria-label="Toggle emoji picker"
-                className="w-9 h-9 flex items-center justify-center rounded-full text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-700/70 active:scale-95 transition-all"
-              >
-                <Smile className="w-5 h-5" />
-              </button>
-            </div>
+            {/* Emoji picker button */}
+            <button
+              type="button"
+              data-emoji-toggle="true"
+              onClick={() => setEmojiOpen((prev) => !prev)}
+              aria-label="Toggle emoji picker"
+              className={`shrink-0 w-9 h-9 flex items-center justify-center rounded-full active:scale-95 transition-all ${
+                emojiOpen
+                  ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
+                  : 'text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-700/70'
+              }`}
+            >
+              <Smile className="w-5 h-5" />
+            </button>
 
             {/* Auto-growing message input (16px on mobile prevents iOS Safari auto-zoom) */}
             <textarea
@@ -1292,6 +1297,12 @@ export default function ChatRoom() {
               value={draft}
               onChange={handleDraftChange}
               onKeyDown={handleTextareaKeyDown}
+              onFocus={() => {
+                setEmojiOpen(false);
+                if (isNearBottomRef.current) {
+                  setTimeout(() => scrollToBottom('smooth'), 180);
+                }
+              }}
               placeholder={
                 editingTarget
                   ? isMobile
