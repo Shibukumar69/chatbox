@@ -794,6 +794,52 @@ function registerSocketHandlers(io) {
     });
 
     /**
+     * CLEAR CHAT FOR EVERYONE (Creator ONLY)
+     * Strictly verifies room.creatorId === verifiedToken.userId on the server.
+     * Permanently deletes ALL messages in MongoDB while keeping the room open.
+     */
+    socket.on('clearChatForEveryone', async (callback) => {
+      const auth = verifySocketSession(socket);
+      if (!auth.ok) {
+        socket.emit('joinError', { error: auth.error, code: 'UNAUTHORIZED' });
+        if (typeof callback === 'function') callback({ ok: false, error: auth.error });
+        return;
+      }
+
+      const { roomId, userId, userName } = auth.session;
+      try {
+        const room = await Room.findById(roomId).select('creatorId');
+        if (!room) {
+          if (typeof callback === 'function') callback({ ok: false, error: 'Room no longer exists.' });
+          return;
+        }
+
+        if (room.creatorId !== userId) {
+          if (typeof callback === 'function') {
+            callback({ ok: false, error: 'Only the room creator can clear the chat for everyone.' });
+          }
+          return;
+        }
+
+        await Message.deleteMany({ roomId });
+
+        io.to(roomId).emit('chatCleared', {
+          roomId,
+          mode: 'everyone',
+          by: userName,
+          message: 'Chat was cleared for everyone by the creator.',
+        });
+
+        if (typeof callback === 'function') callback({ ok: true });
+      } catch (err) {
+        console.error('[Socket] clearChatForEveryone error:', err.message);
+        if (typeof callback === 'function') {
+          callback({ ok: false, error: 'Failed to clear chat for everyone.' });
+        }
+      }
+    });
+
+    /**
      * DISBAND ROOM (Creator ONLY)
      * Strictly verifies room.creatorId === verifiedToken.userId on the server.
      * Permanently deletes the room and all its messages, and notifies everyone.

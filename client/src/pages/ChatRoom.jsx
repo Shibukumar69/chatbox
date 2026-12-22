@@ -72,6 +72,7 @@ export default function ChatRoom() {
 
   const [confirmState, setConfirmState] = useState({ open: false, type: null, message: null, mode: null });
   const [confirmLoading, setConfirmLoading] = useState(false);
+  const [clearChoiceOpen, setClearChoiceOpen] = useState(false);
   const [lightboxImage, setLightboxImage] = useState(null); // { src, name }
 
   const cryptoKeyRef = useRef(null);
@@ -394,11 +395,22 @@ export default function ChatRoom() {
       }
     };
 
+    const handleChatCleared = (data) => {
+      setMessages([]);
+      setSystemNotes([]);
+      setReplyTarget(null);
+      setEditingTarget(null);
+      setUnreadCount(0);
+      seenSentRef.current.clear();
+      showToast(data?.message || 'Chat was cleared for everyone by the creator.', 'info');
+    };
+
     socket.on('connect', handleConnect);
     socket.on('disconnect', handleDisconnect);
     socket.on('joinSuccess', handleJoinSuccess);
     socket.on('joinError', handleJoinError);
     socket.on('roomDisbanded', handleRoomDisbanded);
+    socket.on('chatCleared', handleChatCleared);
     socket.on('newMessage', handleNewMessage);
     socket.on('statusUpdate', handleStatusUpdate);
     socket.on('messageEdited', handleMessageEdited);
@@ -428,6 +440,7 @@ export default function ChatRoom() {
       socket.off('joinSuccess', handleJoinSuccess);
       socket.off('joinError', handleJoinError);
       socket.off('roomDisbanded', handleRoomDisbanded);
+      socket.off('chatCleared', handleChatCleared);
       socket.off('newMessage', handleNewMessage);
       socket.off('statusUpdate', handleStatusUpdate);
       socket.off('messageEdited', handleMessageEdited);
@@ -730,7 +743,20 @@ export default function ChatRoom() {
         if (!res.ok) throw new Error('Failed to clear chat.');
         setMessages([]);
         setSystemNotes([]);
+        setReplyTarget(null);
+        setEditingTarget(null);
+        setUnreadCount(0);
+        seenSentRef.current.clear();
         showToast('Chat cleared for you.', 'success');
+      } else if (confirmState.type === 'clearEveryone') {
+        await new Promise((resolve) => {
+          socket.emit('clearChatForEveryone', (ack) => {
+            if (ack && !ack.ok) {
+              showToast(ack.error || 'Only the creator can clear chat for everyone.', 'error');
+            }
+            resolve();
+          });
+        });
       } else if (confirmState.type === 'disband') {
         await new Promise((resolve) => {
           socket.emit('disbandRoom', async (ack) => {
@@ -817,10 +843,19 @@ export default function ChatRoom() {
     }
     if (confirmState.type === 'clear') {
       return {
-        title: 'Clear all chat?',
+        title: 'Clear all chat for me?',
         description:
           'This hides all current messages from your view only. Other members will still see their chat history.',
-        confirmLabel: 'Clear chat',
+        confirmLabel: 'Clear for me',
+        destructive: true,
+      };
+    }
+    if (confirmState.type === 'clearEveryone') {
+      return {
+        title: 'Clear chat for everyone?',
+        description:
+          'Only you (the creator) can do this. All messages in this room will be permanently deleted from the server for everyone. The room itself will stay open.',
+        confirmLabel: 'Delete for everyone',
         destructive: true,
       };
     }
@@ -960,12 +995,16 @@ export default function ChatRoom() {
               </div>
             )}
 
-            {/* Clear all chat (for me) */}
+            {/* Clear chat (creator gets choice: for me vs for everyone) */}
             <button
               type="button"
-              onClick={() => setConfirmState({ open: true, type: 'clear', message: null, mode: null })}
-              aria-label="Clear all chat for me"
-              title="Clear all chat"
+              onClick={() =>
+                isCreator
+                  ? setClearChoiceOpen(true)
+                  : setConfirmState({ open: true, type: 'clear', message: null, mode: null })
+              }
+              aria-label={isCreator ? 'Clear chat options' : 'Clear all chat for me'}
+              title={isCreator ? 'Clear chat (me or everyone)' : 'Clear all chat'}
               className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
               <Eraser className="w-4 h-4" />
@@ -1039,12 +1078,16 @@ export default function ChatRoom() {
                   role="menuitem"
                   onClick={() => {
                     setShareMenuOpen(false);
-                    setConfirmState({ open: true, type: 'clear', message: null, mode: null });
+                    if (isCreator) {
+                      setClearChoiceOpen(true);
+                    } else {
+                      setConfirmState({ open: true, type: 'clear', message: null, mode: null });
+                    }
                   }}
                   className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                 >
                   <Eraser className="w-4 h-4 text-slate-500" />
-                  Clear chat (for me)
+                  {isCreator ? 'Clear chat' : 'Clear chat (for me)'}
                 </button>
                 <button
                   type="button"
@@ -1359,6 +1402,62 @@ export default function ChatRoom() {
         creatorId={creatorId || (isCreator ? session.userId : null)}
         maxUsers={session.maxUsers || Number(import.meta.env.VITE_MAX_ROOM_USERS) || 10}
       />
+
+      {/* Creator-only Clear Chat choice sheet (for me vs for everyone) */}
+      {clearChoiceOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="clear-choice-title"
+        >
+          <div
+            className="absolute inset-0 bg-slate-950/55 backdrop-blur-[2px] animate-fade-in"
+            onClick={() => setClearChoiceOpen(false)}
+          />
+          <div className="relative z-10 w-full sm:max-w-sm rounded-t-[28px] sm:rounded-3xl bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-800 shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] animate-slide-up">
+            <div className="sm:hidden w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mb-3" />
+            <h3
+              id="clear-choice-title"
+              className="text-base font-bold text-slate-900 dark:text-slate-100"
+            >
+              Clear chat
+            </h3>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              As the room creator, you can hide chat for yourself or permanently wipe it for everyone.
+            </p>
+            <div className="mt-4 space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setClearChoiceOpen(false);
+                  setConfirmState({ open: true, type: 'clear', message: null, mode: null });
+                }}
+                className="w-full min-h-[46px] px-4 py-2.5 rounded-xl text-sm font-medium text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+              >
+                Clear for me only
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setClearChoiceOpen(false);
+                  setConfirmState({ open: true, type: 'clearEveryone', message: null, mode: null });
+                }}
+                className="w-full min-h-[46px] px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 shadow-md shadow-rose-600/20 transition-all"
+              >
+                Clear for everyone
+              </button>
+              <button
+                type="button"
+                onClick={() => setClearChoiceOpen(false)}
+                className="w-full min-h-[42px] px-4 py-2 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Confirmation dialog */}
       <ConfirmDialog

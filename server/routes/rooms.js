@@ -310,4 +310,42 @@ router.post('/:roomId/clear', requireRoomAuth, async (req, res) => {
   }
 });
 
+/**
+ * POST /api/rooms/:roomId/clear-everyone
+ * Permanently deletes ALL messages in the room for everyone (keeps room open).
+ * Strictly restricted to the room creator (verified server-side via JWT).
+ */
+router.post('/:roomId/clear-everyone', requireRoomAuth, async (req, res) => {
+  try {
+    const { roomId, userId, userName } = req.roomAuth;
+    const room = await Room.findById(roomId).select('creatorId');
+    if (!room) {
+      return res.status(404).json({ error: 'Room no longer exists.' });
+    }
+
+    if (room.creatorId !== userId) {
+      return res.status(403).json({
+        error: 'Only the room creator can clear the chat for everyone.',
+      });
+    }
+
+    await Message.deleteMany({ roomId });
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(roomId).emit('chatCleared', {
+        roomId,
+        mode: 'everyone',
+        by: userName,
+        message: 'Chat was cleared for everyone by the creator.',
+      });
+    }
+
+    return res.json({ success: true });
+  } catch (err) {
+    console.error('[Rooms] Clear chat for everyone error:', err.message);
+    return res.status(500).json({ error: 'Failed to clear chat for everyone.' });
+  }
+});
+
 module.exports = router;
